@@ -28,12 +28,31 @@ function element(tag, name, content) {
   return node;
 }
 
-function windowDays() {
+function todayDay() {
   const parts = Object.fromEntries(formatter.formatToParts(new Date()).map(part => [part.type, part.value]));
-  const end = `${parts.year}-${parts.month}-${parts.day}`;
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+function windowFor(end) {
   const first = new Date(`${end}T00:00:00Z`);
   first.setUTCDate(first.getUTCDate() - 9);
   return [first.toISOString().slice(0, 10), end];
+}
+
+function activeWindow(videos) {
+  const [start, end] = windowFor(todayDay());
+  const current = videos.filter(video => video.day >= start && video.day <= end);
+  if (current.length || !videos.length) {
+    return {start, end, fallback: false, active: current};
+  }
+  const latestEnd = videos.reduce((max, video) => (video.day > max ? video.day : max), "");
+  const [fallbackStart, fallbackEnd] = windowFor(latestEnd);
+  return {
+    start: fallbackStart,
+    end: fallbackEnd,
+    fallback: true,
+    active: videos.filter(video => video.day >= fallbackStart && video.day <= fallbackEnd),
+  };
 }
 
 function urlFor(id, seconds) {
@@ -181,13 +200,19 @@ function renderReader(video) {
 
 function render() {
   if (!loaded) return;
-  const [start, end] = windowDays();
-  ui.range.textContent = `${start} 至 ${end} · 北京时间`;
-  const active = rows.filter(video => video.day >= start && video.day <= end);
+  const {start, end, fallback, active} = activeWindow(rows);
+  ui.range.textContent = fallback
+    ? `${start} 至 ${end} · 北京时间（最近归档窗口）`
+    : `${start} 至 ${end} · 北京时间`;
   counter(active);
   for (const button of ui.modes) button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
   const visible = matching(active);
-  if (!visible.some(video => video.id === selected)) selected = visible[0]?.id ?? "";
+  if (!visible.some(video => video.id === selected)) {
+    const preferred = mode === "analysis"
+      ? visible.find(video => video.analysis)
+      : visible.find(video => video.transcript.length);
+    selected = (preferred ?? visible[0])?.id ?? "";
+  }
   renderCatalog(visible);
   renderReader(visible.find(video => video.id === selected));
 }
